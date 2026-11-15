@@ -119,7 +119,7 @@ def compute_and_save_supplementary_ancovas():
     kdf = pd.DataFrame(rows)
     for tag in ["unadj", "demog", "global"]:
         kdf[f"q_{tag}"] = multipletests(kdf[f"p_{tag}"], method="fdr_bh")[1]
-    kdf.to_csv(FROZEN_DIR / "jad_v9_key_c17_ancova.csv", index=False)
+    kdf.to_csv(FROZEN_DIR / "ancova_key_17ch.csv", index=False)
 
     # All 11 disorders vs HC for Frontopolar_Midline_Coherence
     dis_list = [g for g in df["specific.disorder"].unique() if g != "Healthy control"]
@@ -145,13 +145,13 @@ def compute_and_save_supplementary_ancovas():
     cdf = pd.DataFrame(crows)
     for col in ["p_unadj", "p_demog", "p_global_coh"]:
         cdf[col.replace("p_", "q_")] = multipletests(cdf[col], method="fdr_bh")[1]
-    cdf.to_csv(FROZEN_DIR / "jad_v9_all_subgroups_coherence.csv", index=False)
+    cdf.to_csv(FROZEN_DIR / "coherence_all_subgroups.csv", index=False)
     return kdf, cdf
 
 
 def plot_figure_1(kdf):
     print("Rendering Figure 1: Cohort Architecture, Recording-Era Shift & C_17 ANCOVA...")
-    yr_df = pd.read_csv(FROZEN_DIR / "jad_v9_year_breakdown.csv")
+    yr_df = pd.read_csv(FROZEN_DIR / "year_breakdown.csv")
 
     fig = plt.figure(figsize=(17.0, 5.6))
     gs = fig.add_gridspec(1, 3, width_ratios=[1.05, 1.15, 1.35], wspace=0.35)
@@ -258,10 +258,10 @@ def plot_figure_1(kdf):
 
 def plot_figure_2():
     print("Rendering Figure 2: Confounding, Nested-CV & 1:1 Matched Subsample...")
-    bench = pd.read_csv(FROZEN_DIR / "jad_v9_full_benchmark_table.csv")
-    wdf = pd.read_csv(FROZEN_DIR / "jad_v9_within_estimator_contrasts.csv")
-    perm = pd.read_csv(FROZEN_DIR / "jad_v9_permutation_tests.csv")
-    mdf = pd.read_csv(FROZEN_DIR / "jad_v9_matched_subsample_ci.csv")
+    bench = pd.read_csv(FROZEN_DIR / "benchmark_table_complete.csv")
+    wdf = pd.read_csv(FROZEN_DIR / "within_estimator_contrasts.csv")
+    perm = pd.read_csv(FROZEN_DIR / "permutation_tests_benchmark.csv")
+    mdf = pd.read_csv(FROZEN_DIR / "matched_subsample_ci.csv")
 
     fig, axes = plt.subplots(2, 2, figsize=(16.5, 11.2))
 
@@ -393,10 +393,10 @@ def plot_figure_2():
 
 def plot_figure_3():
     print("Rendering Figure 3: ROC, PR, Probability Calibration & Decision Curve Analysis...")
-    raw = np.load(FROZEN_DIR / "jad_v9_raw_draws.npz")
+    raw = np.load(FROZEN_DIR / "benchmark_draws_full.npz")
     y = raw["y"]
-    bench = pd.read_csv(FROZEN_DIR / "jad_v9_full_benchmark_table.csv")
-    dca = pd.read_csv(FROZEN_DIR / "jad_v9_decision_curve.csv")
+    bench = pd.read_csv(FROZEN_DIR / "benchmark_table_complete.csv")
+    dca = pd.read_csv(FROZEN_DIR / "decision_curve_net_benefit.csv")
 
     fig, axes = plt.subplots(2, 2, figsize=(15.5, 11.0))
 
@@ -642,7 +642,7 @@ def plot_supplementary_figures():
     plt.close()
 
     # Figure S2: All 11 individual DSM subgroups vs HC for Central Beta & Spectral Tilt 17-ch
-    df_sub = pd.read_csv(FROZEN_DIR / "jad_v9_all_subgroups_ancova.csv")
+    df_sub = pd.read_csv(FROZEN_DIR / "ancova_all_subgroups.csv")
     fig, axes = plt.subplots(1, 2, figsize=(17.0, 6.4))
     for ax, mk, title_m in [
         (axes[0], "Central_Beta", "(A) Central Beta Power Across All 11 DSM Disorders vs HC\n(Global-Power adjustment attenuates BD, MDD & SCZ below q = 0.05)"),

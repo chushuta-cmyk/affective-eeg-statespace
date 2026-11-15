@@ -76,7 +76,7 @@ scripts/
 ├── 04_anxiety_hyperarousal_gradient.py
 ├── 05_generate_publication_figures.py
 ├── 05b_generate_expanded_publication_figures.py
-├── 12_export_extended_metrics_v6.py          # Operating-point metrics and pooled-SD exports
+├── 12_export_operating_metrics.py          # Operating-point metrics and pooled-SD exports
 ├── 16_nested_cv_and_sensitivity.py           # Nested tuning, permutations, matched-CV audit
 └── 18_generate_figures.py                    # Multi-panel figure regeneration
 
@@ -99,7 +99,7 @@ python3 scripts/01_download_and_ingest_data.py
 python3 scripts/02_extract_biophysical_statespace.py
 python3 scripts/02d_consistent_benchmark_rerun.py
 python3 scripts/02e_mumtaz_portability_audit.py
-python3 scripts/12_export_extended_metrics_v6.py
+python3 scripts/12_export_operating_metrics.py
 python3 scripts/05b_generate_expanded_publication_figures.py
 ```
 

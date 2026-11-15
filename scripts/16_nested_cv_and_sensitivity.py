@@ -183,7 +183,7 @@ def main():
     gp_df["q_global_power"] = multipletests(gp_df["p_global_power"], method="fdr_bh")[1]
     print("\nGlobal-Power ANCOVA check:", flush=True)
     print(gp_df.round(4).to_string(index=False), flush=True)
-    gp_df.to_csv(OUT_DIR / "jad_r1_global_power_ancova.csv", index=False)
+    gp_df.to_csv(OUT_DIR / "global_power_ancova.csv", index=False)
 
     print("\nTOST analytical power (when true d = 0, alpha = 0.05):", flush=True)
     for name, n1, n2 in [("Panic vs MDD", 59, 199), ("Social Anxiety vs MDD", 48, 199), ("Aggregated Anx vs MDD", 107, 199)]:
@@ -248,7 +248,7 @@ def main():
         })
     full_sum = pd.DataFrame(summary_rows)
     print(full_sum.round(3).to_string(index=False), flush=True)
-    full_sum.to_csv(OUT_DIR / "jad_r1_clinical_operating_metrics.csv", index=False)
+    full_sum.to_csv(OUT_DIR / "clinical_operating_metrics.csv", index=False)
 
     # Decision Curve Analysis
     prev = y.mean()
@@ -270,7 +270,7 @@ def main():
     dca_df = pd.DataFrame(dca_rows)
     print("\nDecision Curve Net Benefit:", flush=True)
     print(dca_df.round(4).to_string(index=False), flush=True)
-    dca_df.to_csv(OUT_DIR / "jad_r1_decision_curve.csv", index=False)
+    dca_df.to_csv(OUT_DIR / "decision_curve.csv", index=False)
 
     # ---- SECTION 3: NESTED-CV TUNED STRONG BASELINES ----
     print("\n" + "=" * 80, flush=True)
@@ -357,7 +357,7 @@ def main():
         print(f"  {sp:22s} | {mod:24s}: AUC={np.mean(aucs):.4f}+/-{np.std(aucs):.4f} ({time.time()-ts:.1f}s)", flush=True)
 
     nested_df = pd.DataFrame(nested_rows)
-    nested_df.to_csv(OUT_DIR / "jad_r1_nested_cv_baselines.csv", index=False)
+    nested_df.to_csv(OUT_DIR / "nested_cv_baselines.csv", index=False)
 
     # ---- SECTION 4: PAIRED BOOTSTRAP + MULTIPLE COMPARISON CORRECTION ----
     print("\n" + "=" * 80, flush=True)
@@ -407,7 +407,7 @@ def main():
     cdf.loc[:7, "q_BH_EEG8"] = multipletests(cdf.loc[:7, "p_raw"], method="fdr_bh")[1]
     cdf.loc[:7, "p_Holm_EEG8"] = multipletests(cdf.loc[:7, "p_raw"], method="holm")[1]
     print(cdf.round(4).to_string(index=False), flush=True)
-    cdf.to_csv(OUT_DIR / "jad_r1_paired_bootstrap_extended.csv", index=False)
+    cdf.to_csv(OUT_DIR / "paired_bootstrap_extended.csv", index=False)
 
     # ---- SECTION 5: 1:1 AGE, SEX & YEAR MATCHED SUBSAMPLE ----
     print("\n" + "=" * 80, flush=True)
@@ -438,7 +438,7 @@ def main():
         aucs = [roc_auc_score(ym, oof_fixed_seed(dm[cols].values, ym, clf_fn, s, with_youden=False)[0]) for s in SEEDS]
         print(f"  {lbl:28s}: AUC = {np.mean(aucs):.4f} +/- {np.std(aucs):.4f}", flush=True)
         m_rows.append({"Model": lbl, "Mean_AUC": np.mean(aucs), "SD_AUC": np.std(aucs)})
-    pd.DataFrame(m_rows).to_csv(OUT_DIR / "jad_r1_matched_subsample.csv", index=False)
+    pd.DataFrame(m_rows).to_csv(OUT_DIR / "matched_subsample.csv", index=False)
 
     # ---- SECTION 6: 1,000-LABEL PERMUTATION TESTS ON DEMOGRAPHICS & YEAR ----
     print("\n" + "=" * 80, flush=True)
@@ -468,7 +468,7 @@ def main():
         perm_rows.append({"Space": sp_name, "Model": clf_name, "Obs_AUC": obs, "Null_Mean": nulls.mean(),
                           "Null_SD": nulls.std(), "Null_95th": np.percentile(nulls, 95), "p_perm": pval})
     perm_df = pd.DataFrame(perm_rows)
-    perm_df.to_csv(OUT_DIR / "jad_r1_permutation_tests.csv", index=False)
+    perm_df.to_csv(OUT_DIR / "permutation_tests.csv", index=False)
     print(f"\nALL SENSITIVITY ANALYSES COMPLETE in {time.time() - t0:.1f}s!", flush=True)
 
 

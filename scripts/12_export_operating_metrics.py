@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/12_export_extended_metrics_v6.py
+scripts/12_export_operating_metrics.py
 ----------------------------------------
 1. Computes extended classification metrics (Sensitivity, Specificity, PPV, NPV,
    Balanced Accuracy, Brier Score) from the frozen out-of-fold probability draws
@@ -88,7 +88,7 @@ def export_extended_benchmark():
     })
 
     out_df = pd.DataFrame(ext_rows)
-    out_csv = FROZEN_DIR / "matched_model_benchmark_table_v6.csv"
+    out_csv = FROZEN_DIR / "matched_model_benchmark_table_legacy.csv"
     out_df.to_csv(out_csv, index=False)
     print(f"✓ Saved extended Table 1 metrics to {out_csv}")
     print(out_df[["Feature_Space", "Model", "Mean_AUC", "Sensitivity_pct", "Specificity_pct", "PPV_pct", "NPV_pct", "Brier_Score"]].to_string(index=False))
