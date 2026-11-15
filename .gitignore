@@ -1,0 +1,77 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv/
+
+# IDE files
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Data files (keep all raw and row-level processed clinical datasets local)
+data/
+*.fdt
+*.set
+*.bdf
+*.edf
+*.vhdr
+*.vmrk
+*.eeg
+*.fif
+*.pt
+*.pth
+*.tar.gz
+*.zip
+
+# Logs and checkpoints
+*.log
+checkpoints/
+
+# Local-only working files (not distributed)
+manuscript/
+*.docx
+*.bak
+
+# Local-only drafting and export utilities (not distributed)
+scripts/06_build_publication_manuscript.py
+scripts/07_update_manuscript_v3.py
+scripts/08_generate_manuscript_v4_perfect.py
+scripts/09_generate_manuscript_v5.py
+scripts/10_apply_journal_polishing_v5.py
+scripts/11_apply_six_paper_rules_v5.py
+scripts/13_generate_v6_manuscript_and_supp.py
+scripts/14_generate_v7_manuscript_and_supp.py
+scripts/15_generate_jad_manuscript_v8.py
+scripts/17_jad_v9_finalize_metrics.py
+scripts/19_generate_jad_v9_manuscript_suite.py
+scripts/20_generate_jad_v10_manuscript_suite.py
+scripts/22_generate_jad_v11_manuscript_suite.py

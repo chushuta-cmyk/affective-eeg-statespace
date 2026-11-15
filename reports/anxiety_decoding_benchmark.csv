@@ -1,0 +1,16 @@
+Comparison,Feature_Set,Model,AUC,BAcc
+Anxiety_vs_HC,Biophysical State-Space (9-D),Tuned Ridge,0.6550909985243483,0.6036891293654698
+Anxiety_vs_HC,Biophysical State-Space (9-D),Logistic Regression,0.6717166748647319,0.6288243974422036
+Anxiety_vs_HC,Biophysical State-Space (9-D),Random Forest,0.6358091490408264,0.6077717658632562
+Anxiety_vs_HC,Biophysical State-Space (9-D),GBDT,0.624987702902115,0.5569601574028529
+Anxiety_vs_HC,Frontopolar-Midline Coherence Alone (1-D),Tuned Ridge,0.7147073290703394,0.6446138711264142
+Anxiety_vs_HC,Frontopolar-Midline Coherence Alone (1-D),Logistic Regression,0.7135268076733889,0.6446138711264142
+Anxiety_vs_HC,Frontopolar-Midline Coherence Alone (1-D),Random Forest,0.5828824397442204,0.5276930644367929
+Anxiety_vs_HC,Frontopolar-Midline Coherence Alone (1-D),GBDT,0.5618298081652731,0.5008362026561731
+Anxiety_vs_HC,"All Power + Coherence (1,140-D)",Tuned Ridge,0.7305459911460894,0.6738317757009346
+Anxiety_vs_HC,"All Power + Coherence (1,140-D)",Logistic Regression,0.7569109690113134,0.7071815051647812
+Anxiety_vs_HC,"All Power + Coherence (1,140-D)",Random Forest,0.7504181013280865,0.685489424495819
+Anxiety_vs_HC,"All Power + Coherence (1,140-D)",GBDT,0.7448106246925725,0.6796851942941466
+Anxiety_vs_MDD,Biophysical State-Space (9-D),Tuned Ridge,0.48438453952003,0.5
+Anxiety_vs_MDD,Biophysical State-Space (9-D),Logistic Regression,0.480909218992157,0.48889306344808153
+Anxiety_vs_MDD,Biophysical State-Space (9-D),GBDT,0.45207345136899446,0.4524021979054149
