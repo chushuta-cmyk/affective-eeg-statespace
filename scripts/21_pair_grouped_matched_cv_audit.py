@@ -19,6 +19,7 @@ import importlib.util
 from pathlib import Path
 import numpy as np
 import pandas as pd
+from scipy import stats
 from scipy.optimize import linear_sum_assignment
 from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression, SGDClassifier
@@ -148,6 +149,102 @@ def main():
     out_df.to_csv(out_path, index=False)
     print(f"✓ Saved pair-grouped matched CV benchmark to {out_path.name}")
     print(out_df[["Feature_Space", "Model", "PairGrouped_Mean_AUC", "PairGrouped_SD_AUC", "PairBoot_CI95_Low", "PairBoot_CI95_High", "PairGrouped_PR_AUC"]].round(3).to_string(index=False))
+
+    # --- Strictly C17-pure 140-edge FT coherence sensitivity & Nadeau-Bengio (2003) fold-level audit ---
+    ft_seeds = {"F7", "F3", "F8", "T3", "T5"}
+    ft_160 = [c for c in coh_cols if (c.startswith("COH.A.delta.") or c.startswith("COH.B.theta.")) and any(s in c.split(".")[3:] for s in ft_seeds)]
+    ft_140_no_fp = [c for c in ft_160 if not ("FP1" in c or "FP2" in c)]
+    assert len(ft_160) == 160 and len(ft_140_no_fp) == 140
+    df["FT_Strict140"] = df[ft_140_no_fp].mean(axis=1) / 100.0
+    d["FT_Strict140"] = d[ft_140_no_fp].mean(axis=1) / 100.0
+    r_c17_full = float(np.corrcoef(df["Fronto_Temporal_Slow_Coherence"].values, df["FT_Strict140"].values)[0, 1])
+
+    f8_strict = [
+        "Frontal_Theta_NoFp", "Central_Beta", "High_Beta", "Posterior_Alpha",
+        "FAA_F4_F3", "FAA_F8_F7", "Spectral_Tilt_17ch", "FT_Strict140",
+    ]
+    X8_orig = d[f8].values
+    X8_strict = d[f8_strict].values
+    X_full = d[fall_cols].values
+    X_meta = d[["age", "is_female", "rec_year"]].values
+    X_meta_8d = np.hstack([X_meta, X8_orig])
+
+    def _fold_aucs(X_in, clf_fn):
+        fold_vals = []
+        oof_aucs = []
+        for s in SEEDS:
+            skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=s)
+            oof = np.zeros(len(y))
+            for tr, te in skf.split(X_in, y):
+                sc = StandardScaler().fit(X_in[tr])
+                clf = clf_fn(s).fit(sc.transform(X_in[tr]), y[tr])
+                prob = clf.predict_proba(sc.transform(X_in[te]))[:, 1]
+                oof[te] = prob
+                fold_vals.append(float(roc_auc_score(y[te], prob)))
+            oof_aucs.append(float(roc_auc_score(y, oof)))
+        return np.array(fold_vals), float(np.mean(oof_aucs)), float(np.std(oof_aucs))
+
+    def _nb_compare(label, f_a, oof_a, sd_a, f_b, oof_b, sd_b, c17_corr=np.nan):
+        diff_folds = f_a - f_b
+        k_folds = 5
+        n_tot = len(diff_folds)  # 5 repeats x 5 folds = 25
+        # Nadeau & Bengio (2003) corrected variance: (1/J + n_te/n_tr) * s^2, df = J - 1
+        rho_ratio = 1.0 / (k_folds - 1)  # 0.25
+        s2 = float(np.var(diff_folds, ddof=1))
+        se_nb = float(np.sqrt((1.0 / n_tot + rho_ratio) * s2))
+        delta_fold_mean = float(np.mean(diff_folds))
+        delta_oof = float(oof_a - oof_b)
+        df_nb = n_tot - 1
+        t_stat = delta_fold_mean / se_nb if se_nb > 0 else 0.0
+        p_two = float(2.0 * stats.t.sf(abs(t_stat), df=df_nb))
+        t_crit90 = float(stats.t.ppf(0.95, df=df_nb))
+        t_crit95 = float(stats.t.ppf(0.975, df=df_nb))
+        # TOST vs +-0.05 and non-superiority vs +0.02
+        p_tost_05 = float(max(
+            stats.t.cdf((delta_fold_mean - 0.05) / se_nb, df=df_nb),
+            1.0 - stats.t.cdf((delta_fold_mean + 0.05) / se_nb, df=df_nb),
+        )) if se_nb > 0 else 1.0
+        p_nonsup_02 = float(stats.t.cdf((delta_fold_mean - 0.02) / se_nb, df=df_nb)) if se_nb > 0 else 1.0
+        return {
+            "Contrast": label,
+            "OOF_AUC_A": oof_a,
+            "OOF_SD_A": sd_a,
+            "OOF_AUC_B": oof_b,
+            "OOF_SD_B": sd_b,
+            "Delta_OOF_AUC": delta_oof,
+            "Delta_Fold_Mean": delta_fold_mean,
+            "SE_NadeauBengio": se_nb,
+            "CI95_NB_Low": delta_fold_mean - t_crit95 * se_nb,
+            "CI95_NB_High": delta_fold_mean + t_crit95 * se_nb,
+            "CI90_NB_Low": delta_fold_mean - t_crit90 * se_nb,
+            "CI90_NB_High": delta_fold_mean + t_crit90 * se_nb,
+            "p_NB_TwoSided": p_two,
+            "p_NB_TOST_005": p_tost_05,
+            "p_NB_NonSup_002": p_nonsup_02,
+            "Strict_C17_Corr_N945": c17_corr,
+        }
+
+    f_m_rf, oof_m_rf, sd_m_rf = _fold_aucs(X_meta, make_rf)
+    f_me_rf, oof_me_rf, sd_me_rf = _fold_aucs(X_meta_8d, make_rf)
+    f_m_rd, oof_m_rd, sd_m_rd = _fold_aucs(X_meta, make_ridge)
+    f_me_rd, oof_me_rd, sd_me_rd = _fold_aucs(X_meta_8d, make_ridge)
+
+    audit_rows = [
+        _nb_compare("Incremental RF: (Age+Sex+Year+8-D) minus (Age+Sex+Year)", f_me_rf, oof_me_rf, sd_me_rf, f_m_rf, oof_m_rf, sd_m_rf),
+        _nb_compare("Incremental Ridge: (Age+Sex+Year+8-D) minus (Age+Sex+Year)", f_me_rd, oof_me_rd, sd_me_rd, f_m_rd, oof_m_rd, sd_m_rd),
+    ]
+    for mn, clf_fn in [("Ridge", make_ridge), ("RF", make_rf), ("GBDT", make_gbdt), ("RBF-SVM", make_svm)]:
+        fo, oo, sdo = _fold_aucs(X8_orig, clf_fn)
+        fs, os_, sds = _fold_aucs(X8_strict, clf_fn)
+        ff, of, sdf = _fold_aucs(X_full, clf_fn)
+        audit_rows.append(_nb_compare(f"Strict C17 (140-edge) minus Orig (160-edge) 8-D {mn}", fs, os_, sds, fo, oo, sdo, c17_corr=r_c17_full))
+        audit_rows.append(_nb_compare(f"Fixed 8-D minus 1,140-D {mn}", fo, oo, sdo, ff, of, sdf))
+
+    nb_df = pd.DataFrame(audit_rows)
+    nb_path = OUT_DIR / "strict_c17_and_nadeau_bengio_audit.csv"
+    nb_df.to_csv(nb_path, index=False)
+    print(f"✓ Saved Strict C17 & Nadeau-Bengio audit to {nb_path.name} (Strict C17 r = {r_c17_full:.6f})")
+    print(nb_df[["Contrast", "OOF_AUC_A", "OOF_AUC_B", "Delta_OOF_AUC", "Delta_Fold_Mean", "SE_NadeauBengio", "p_NB_TwoSided", "p_NB_TOST_005", "p_NB_NonSup_002"]].round(4).to_string(index=False))
 
 
 if __name__ == "__main__":

@@ -214,8 +214,8 @@ def plot_figure_1(kdf):
     ax2.grid(True, axis="y", ls="--", alpha=0.3)
     ax2.legend(loc="upper right", frameon=True, fontsize=8.0)
     ax2.annotate(
-        "No HC recorded\nin 2011–2012",
-        xy=(0.5, 49.0), xytext=(0.65, 63.5), ha="center", va="top", fontsize=7.6,
+        "2011–2012: 5.6%–8.3% BD\n(also 0 HC in cohort)",
+        xy=(0.5, 49.0), xytext=(0.70, 64.5), ha="center", va="top", fontsize=7.4,
         bbox=dict(boxstyle="round,pad=0.25", fc="#FEF3C7", ec="#D97706", lw=0.8),
         arrowprops=dict(arrowstyle="->", color="#D97706", lw=0.9),
     )
@@ -507,7 +507,7 @@ def plot_figure_4(cdf_coh):
     d_fp1_fp2 = [f_df[(f_df["edge"] == "a.FP1.b.FP2") & (f_df["band"] == b)]["cohens_d_pooled"].values[0] for b in bands]
     x_idx = np.arange(len(short_bands))
     ax1.plot(x_idx, d_fp1_fz, marker="o", lw=2.2, color="#E11D48", label="Fp1–Fz (Frontopolar–Midline)")
-    ax1.plot(x_idx, d_fp1_fp2, marker="s", lw=2.0, ls="--", color="#F59E0B", label="Fp1–Fp2 (~3 cm Forehead Pair)")
+    ax1.plot(x_idx, d_fp1_fp2, marker="s", lw=2.0, ls="--", color="#F59E0B", label="Fp1–Fp2 (≈3 cm Forehead Pair)")
     ax1.axhline(0, color="black", ls=":", lw=1.0)
     ax1.set_xticks(x_idx)
     ax1.set_xticklabels(short_bands, fontsize=8.4)
@@ -517,11 +517,15 @@ def plot_figure_4(cdf_coh):
     ax1.grid(True, ls="--", alpha=0.3)
     ax1.legend(loc="lower right", frameon=True, fontsize=8.0)
 
-    # Panel B: External Mumtaz EC check (N = 58) vs BRMH (N = 294)
+    # Panel B: External deduplicated Mumtaz EC check (N = 56: 29 MDD, 27 HC) vs BRMH (N = 294)
     ax2 = fig.add_subplot(gs[1])
-    datasets = ["BRMH (N = 294)\nLinked Mastoids", "Mumtaz EC (N = 58)\nLinked Earlobe (LE)", "Mumtaz EC (N = 58)\nCommon Average (CAR)"]
-    d_vals = [-0.728, +0.954, -0.491]
-    p_vals = [r"$p=2.1\times10^{-7}$", "p = 0.0008", "p = 0.074"]
+    mum_df = pd.read_csv(FROZEN_DIR / "mumtaz_portability_audit.csv")
+    m_le = mum_df[(mum_df["ref"] == "LE") & (mum_df["band"] == "delta") & (mum_df["edge"] == "Fp1-Fz")].iloc[0]
+    m_car = mum_df[(mum_df["ref"] == "CAR") & (mum_df["band"] == "delta") & (mum_df["edge"] == "Fp1-Fz")].iloc[0]
+    n_mum = int(m_le["n_mdd"] + m_le["n_hc"])
+    datasets = ["BRMH (N = 294)\nLinked Mastoids", f"Mumtaz EC (N = {n_mum})\nLinked Earlobe (LE)", f"Mumtaz EC (N = {n_mum})\nCommon Average (CAR)"]
+    d_vals = [-0.728, float(m_le["d_MDD_minus_HC"]), float(m_car["d_MDD_minus_HC"])]
+    p_vals = [r"$p=2.1\times10^{-7}$", f"p = {m_le['p']:.4f}", f"p = {m_car['p']:.3f}"]
     bar_cols = ["#0D9488", "#E11D48", "#64748B"]
     yp = np.arange(len(datasets))
     ax2.barh(yp, d_vals, color=bar_cols, height=0.52, edgecolor="black", lw=0.9)
@@ -589,7 +593,7 @@ def plot_supplementary_figures():
                  fontsize=8.2, weight="bold", color="#E11D48", arrowprops=dict(arrowstyle="->", color="#E11D48"))
     ax1.set_xlabel("Edge Rank Across 171 Delta Coherence Pairs")
     ax1.set_ylabel("Cohen's d (MDD − HC, N = 294)")
-    ax1.set_title("(A) Whole-Brain 171-Edge Exploratory Ranking", weight="bold")
+    ax1.set_title("(A) Whole-Scalp 171-Edge Exploratory Ranking", weight="bold")
     ax1.legend(loc="lower right", frameon=True, fontsize=8.0)
     ax1.grid(True, ls="--", alpha=0.3)
 
