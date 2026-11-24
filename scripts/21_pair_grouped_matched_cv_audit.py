@@ -246,6 +246,43 @@ def main():
     print(f"✓ Saved Strict C17 & Nadeau-Bengio audit to {nb_path.name} (Strict C17 r = {r_c17_full:.6f})")
     print(nb_df[["Contrast", "OOF_AUC_A", "OOF_AUC_B", "Delta_OOF_AUC", "Delta_Fold_Mean", "SE_NadeauBengio", "p_NB_TwoSided", "p_NB_TOST_005", "p_NB_NonSup_002"]].round(4).to_string(index=False))
 
+    # 3. Paired 2,000-draw participant-bootstrap 95% CIs for DCA net-benefit difference (Joint minus Metadata)
+    draws = np.load(OUT_DIR / "benchmark_draws_full.npz")
+    y_dca = draws["y"]
+    p_meta = draws["oof_asy_rf"]
+    p_joint = draws["oof_asy8_rf"]
+    dca_path = OUT_DIR / "decision_curve_net_benefit.csv"
+    dca_df = pd.read_csv(dca_path)
+
+    def _dca_nb(y_v, p_v, pt):
+        n_v = len(y_v)
+        tp = np.sum((p_v >= pt) & (y_v == 1))
+        fp = np.sum((p_v >= pt) & (y_v == 0))
+        return float((tp / n_v) - (fp / n_v) * (pt / (1.0 - pt)))
+
+    rng = np.random.default_rng(42)
+    n_dca = len(y_dca)
+    boot_idx = rng.integers(0, n_dca, size=(2000, n_dca))
+    delta_nb_list, lo_list, hi_list = [], [], []
+    for _, r in dca_df.iterrows():
+        pt = float(r["Threshold"])
+        obs_diff = _dca_nb(y_dca, p_joint, pt) - _dca_nb(y_dca, p_meta, pt)
+        b_diffs = np.array([
+            _dca_nb(y_dca[idx], p_joint[idx], pt) - _dca_nb(y_dca[idx], p_meta[idx], pt)
+            for idx in boot_idx
+        ])
+        lo, hi = np.percentile(b_diffs, [2.5, 97.5])
+        delta_nb_list.append(obs_diff)
+        lo_list.append(float(lo))
+        hi_list.append(float(hi))
+
+    dca_df["Delta_NB_Joint_minus_Meta"] = delta_nb_list
+    dca_df["Delta_NB_CI95_Low"] = lo_list
+    dca_df["Delta_NB_CI95_High"] = hi_list
+    dca_df.to_csv(dca_path, index=False)
+    print(f"\n✓ Updated {dca_path.name} with 2,000-draw paired bootstrap 95% CIs:")
+    print(dca_df[["Threshold", "AgeSexYear_RF", "AgeSexYear8D_RF", "Delta_NB_Joint_minus_Meta", "Delta_NB_CI95_Low", "Delta_NB_CI95_High"]].round(4).to_string(index=False))
+
 
 if __name__ == "__main__":
     main()

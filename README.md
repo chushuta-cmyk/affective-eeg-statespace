@@ -55,7 +55,8 @@ ingestion and feature-extraction scripts are distributed.
    and pair-grouped folds to test whether unpaired splits leak matched pairs.
 3. **Clinical operating metrics** — PR-AUC, fixed-specificity sensitivity,
    calibration slope and expected calibration error, and decision-curve net
-   benefit against metadata-only baselines.
+   benefit against metadata-only baselines with paired 2,000-draw
+   participant-bootstrap 95% confidence intervals (`Delta_NB_CI95_Low/High`).
 4. **Global-power adjustment** — ANCOVA controlling modality-matched broadband
    power, reported alongside the marginal contrasts.
 5. **Reference-montage sensitivity** — re-referencing identical epochs from
@@ -84,7 +85,7 @@ scripts/
 ├── 12_export_operating_metrics.py          # Operating-point metrics and pooled-SD exports
 ├── 16_nested_cv_and_sensitivity.py           # Nested tuning, permutations, matched-CV audit
 ├── 18_generate_figures.py                    # Multi-panel figure regeneration (4 main + 2 supp)
-└── 21_pair_grouped_matched_cv_audit.py       # Pair-grouped matched CV, FT_Strict140 & Nadeau-Bengio audit
+└── 21_pair_grouped_matched_cv_audit.py       # Pair-grouped matched CV, FT_Strict140, NB & DCA CI audit
 
 reports/
 ├── figures/                                  # 300 DPI multi-panel figures (PNG and PDF)
