@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 from scipy.optimize import linear_sum_assignment
+from statsmodels.stats.multitest import multipletests
 from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression, SGDClassifier
 from sklearn.metrics import auc, precision_recall_curve, roc_auc_score
@@ -282,6 +283,67 @@ def main():
     dca_df.to_csv(dca_path, index=False)
     print(f"\n✓ Updated {dca_path.name} with 2,000-draw paired bootstrap 95% CIs:")
     print(dca_df[["Threshold", "AgeSexYear_RF", "AgeSexYear8D_RF", "Delta_NB_Joint_minus_Meta", "Delta_NB_CI95_Low", "Delta_NB_CI95_High"]].round(4).to_string(index=False))
+
+    # 4. Discovery-first split-half selection (n = 146: 99 MDD, 47 HC -> n = 148: 100 MDD, 48 HC) with 95% CIs & BH FDR
+    audit_dir = BASE_DIR / "reports" / "confound_audit"
+    full_rank_df = pd.read_csv(audit_dir / "delta_171_edge_full_ranking.csv")
+    split_df = pd.read_csv(audit_dir / "delta_split_half_shrinkage.csv")
+    merged_sh = split_df.merge(
+        full_rank_df[["edge", "d_full", "p_val", "rank", "has_fp"]].rename(
+            columns={"rank": "full_rank", "p_val": "p_full"}
+        ),
+        on="edge",
+        how="left",
+    ).sort_values("disc_rank")
+
+    # Discovery split: n1_disc=99 MDD, n0_disc=47 HC (total 146); Replication split: n1_repl=100 MDD, n0_repl=48 HC (total 148)
+    n1_d, n0_d = 99, 47
+    n1_r, n0_r = 100, 48
+
+    def _d_ci95(d_val: float, n1: int, n0: int) -> tuple[float, float, float]:
+        se = float(np.sqrt((n1 + n0) / (n1 * n0) + (d_val ** 2) / (2.0 * (n1 + n0 - 2))))
+        return float(d_val - 1.96 * se), float(d_val + 1.96 * se), se
+
+    merged_sh["q_repl_all171"] = multipletests(merged_sh["p_replication"], method="fdr_bh")[1]
+    top5_disc_mask = merged_sh["disc_rank"] <= 5
+    q_bh5 = np.full(len(merged_sh), np.nan)
+    q_bh5[top5_disc_mask] = multipletests(merged_sh.loc[top5_disc_mask, "p_replication"], method="fdr_bh")[1]
+    merged_sh["q_repl_BH5"] = q_bh5
+
+    keep_df = merged_sh[(merged_sh["disc_rank"] <= 5) | (merged_sh["full_rank"] <= 5)].copy()
+    sh_rows = []
+    for _, r in keep_df.iterrows():
+        d_lo, d_hi, d_se = _d_ci95(float(r["d_discovery"]), n1_d, n0_d)
+        r_lo, r_hi, r_se = _d_ci95(float(r["d_replication"]), n1_r, n0_r)
+        parts = str(r["edge"]).split(".")
+        edge_lbl = f"{parts[1].capitalize() if parts[1].upper().startswith('FP') else parts[1]}–{parts[3].capitalize() if parts[3].upper().startswith('FP') else parts[3]}"
+        edge_lbl = edge_lbl.replace("Fp", "Fp").replace("FP1", "Fp1").replace("FP2", "Fp2")
+        sh_rows.append({
+            "edge": r["edge"],
+            "edge_label": edge_lbl,
+            "disc_rank": int(r["disc_rank"]),
+            "full_rank": int(r["full_rank"]),
+            "has_fp": bool(r["has_fp"]),
+            "d_discovery": float(r["d_discovery"]),
+            "se_discovery": d_se,
+            "ci95_disc_low": d_lo,
+            "ci95_disc_high": d_hi,
+            "d_replication": float(r["d_replication"]),
+            "se_replication": r_se,
+            "ci95_repl_low": r_lo,
+            "ci95_repl_high": r_hi,
+            "t_replication": float(r["t_replication"]),
+            "p_replication": float(r["p_replication"]),
+            "q_repl_BH5": float(r["q_repl_BH5"]) if pd.notna(r["q_repl_BH5"]) else np.nan,
+            "q_repl_all171": float(r["q_repl_all171"]),
+            "d_full": float(r["d_full"]),
+            "p_full": float(r["p_full"]),
+        })
+    sh_out_df = pd.DataFrame(sh_rows)
+    sh_path = OUT_DIR / "delta_discovery_first_split_half.csv"
+    sh_out_df.to_csv(sh_path, index=False)
+    print(f"\n✓ Saved Discovery-First Split-Half Selection table to {sh_path.name}:")
+    print(sh_out_df[["disc_rank", "full_rank", "edge_label", "d_discovery", "d_replication", "p_replication", "q_repl_BH5", "q_repl_all171", "d_full"]].round(4).to_string(index=False))
 
 
 if __name__ == "__main__":
