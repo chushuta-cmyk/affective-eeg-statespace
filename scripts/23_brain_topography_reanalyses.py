@@ -39,6 +39,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import auc, brier_score_loss, precision_recall_curve, roc_auc_score
 from sklearn.model_selection import StratifiedKFold
 from sklearn.preprocessing import StandardScaler
+from sklearn.svm import SVC
 
 warnings.filterwarnings("ignore", category=FutureWarning)
 
@@ -546,12 +547,214 @@ def run_temporal_validation_sensitivity(df_raw: pd.DataFrame):
     print(tv_df[tv_df["Model"] == "RF"][["Scheme", "Feature_Set", "N_Test", "BD_Test", "ROC_AUC", "CI95_Low", "CI95_High", "Macro_PerYear_AUC_Ge4BD"]].round(4).to_string(index=False))
 
 
+def _pr_auc_score(y_true: np.ndarray, prob: np.ndarray) -> float:
+    prec, rec, _ = precision_recall_curve(y_true, prob)
+    return float(auc(rec, prec))
+
+
+def _oof_5x5_pr(X: np.ndarray, y: np.ndarray, clf_fn):
+    oof_repeats = []
+    fold_prs = []
+    for s in SEEDS:
+        skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=s)
+        oof = np.zeros(len(y))
+        for tr, te in skf.split(X, y):
+            sc = StandardScaler().fit(X[tr])
+            clf = clf_fn(s).fit(sc.transform(X[tr]), y[tr])
+            prob = clf.predict_proba(sc.transform(X[te]))[:, 1]
+            oof[te] = prob
+            fold_prs.append(_pr_auc_score(y[te], prob))
+        oof_repeats.append(oof)
+    return np.stack(oof_repeats), np.array(fold_prs, dtype=float)
+
+
+def _paired_pr_contrast(P_a: np.ndarray, f_a: np.ndarray, P_b: np.ndarray, f_b: np.ndarray, y: np.ndarray):
+    pr_a = float(np.mean([_pr_auc_score(y, p) for p in P_a]))
+    pr_b = float(np.mean([_pr_auc_score(y, p) for p in P_b]))
+    delta_pr = pr_a - pr_b
+
+    rng = np.random.default_rng(123)
+    b_diffs = np.empty(N_BOOT, dtype=float)
+    for b in range(N_BOOT):
+        while True:
+            idx = rng.integers(0, len(y), len(y))
+            if 0 < y[idx].sum() < len(y):
+                break
+        pa_b = np.mean([_pr_auc_score(y[idx], p[idx]) for p in P_a])
+        pb_b = np.mean([_pr_auc_score(y[idx], p[idx]) for p in P_b])
+        b_diffs[b] = pa_b - pb_b
+    boot_lo, boot_hi = np.percentile(b_diffs, [2.5, 97.5])
+    p_boot = float(2.0 * min(np.mean(b_diffs <= 0.0), np.mean(b_diffs >= 0.0)))
+    p_boot = min(max(p_boot, 1.0 / (N_BOOT + 1)), 1.0)
+
+    diff_f = f_a - f_b
+    n_tot = len(diff_f)
+    s2 = float(np.var(diff_f, ddof=1))
+    se_nb = float(np.sqrt((1.0 / n_tot + 0.25) * s2))
+    delta_fold = float(np.mean(diff_f))
+    df_nb = n_tot - 1
+    t_stat = delta_fold / se_nb if se_nb > 0 else 0.0
+    p_nb = float(2.0 * stats.t.sf(abs(t_stat), df=df_nb))
+    t_crit95 = float(stats.t.ppf(0.975, df=df_nb))
+
+    return {
+        "PR_AUC_A": pr_a,
+        "PR_AUC_B": pr_b,
+        "Delta_PR_AUC": delta_pr,
+        "Boot_CI95_Low": float(boot_lo),
+        "Boot_CI95_High": float(boot_hi),
+        "p_boot": p_boot,
+        "Delta_Fold_PR": delta_fold,
+        "SE_NB": se_nb,
+        "CI95_NB_Low": delta_fold - t_crit95 * se_nb,
+        "CI95_NB_High": delta_fold + t_crit95 * se_nb,
+        "p_NB": p_nb,
+        "PR_AUC_RepeatMean_A": _pr_auc_score(y, P_a.mean(axis=0)),
+        "PR_AUC_RepeatMean_B": _pr_auc_score(y, P_b.mean(axis=0)),
+    }
+
+
+def run_pr_auc_paired_contrast_audit(df_raw: pd.DataFrame):
+    print("\n" + "=" * 72)
+    print("5. PAIRED PR-AUC BOOTSTRAP & NADEAU-BENGIO CONTRAST AUDIT (N = 266)")
+    print("=" * 72)
+    df_feat = df_raw.drop(columns=[c for c in df_raw.columns if c.startswith("Unnamed")]).copy()
+    df_feat = audit.extract_features(df_feat)
+    ab_cols = [c for c in df_feat.columns if c.startswith("AB.")]
+    coh_cols = [c for c in df_feat.columns if c.startswith("COH.")]
+    fall_cols = ab_cols + coh_cols
+
+    mood = df_feat[df_feat["specific.disorder"].isin(["Depressive disorder", "Bipolar disorder"])].copy().reset_index(drop=True)
+    y = (mood["specific.disorder"] == "Bipolar disorder").astype(int).values
+    mood["is_female"] = (mood["sex"] == "F").astype(int)
+    dt = pd.to_datetime(mood["eeg.date"], format="mixed")
+    mood["rec_year"] = dt.dt.year + (dt.dt.dayofyear - 1) / 365.25
+
+    f8 = [
+        "Frontal_Theta_NoFp", "Central_Beta", "High_Beta", "Posterior_Alpha",
+        "FAA_F4_F3", "FAA_F8_F7", "Spectral_Tilt_17ch", "Fronto_Temporal_Slow_Coherence",
+    ]
+    X8, XA = mood[f8].values, mood[fall_cols].values
+    XDY = mood[["age", "is_female", "rec_year"]].values
+    XDYE = np.hstack([XDY, X8])
+
+    make_ridge = lambda s: LogisticRegression(penalty="l2", C=0.1, solver="liblinear", random_state=s)
+    make_rf = lambda s: RandomForestClassifier(n_estimators=100, max_depth=4, random_state=s)
+    make_svm = lambda s: SVC(kernel="rbf", C=1.0, probability=True, random_state=s)
+
+    models = {}
+    for label, Xm, clf_fn in [
+        ("Age+Sex+Year RF", XDY, make_rf),
+        ("Age+Sex+Year+8-D RF", XDYE, make_rf),
+        ("Age+Sex+Year Ridge", XDY, make_ridge),
+        ("Age+Sex+Year+8-D Ridge", XDYE, make_ridge),
+        ("8-D RBF-SVM", X8, make_svm),
+        ("1,140-D RBF-SVM", XA, make_svm),
+        ("8-D RF", X8, make_rf),
+        ("1,140-D RF", XA, make_rf),
+        ("8-D Ridge", X8, make_ridge),
+        ("1,140-D Ridge", XA, make_ridge),
+    ]:
+        models[label] = _oof_5x5_pr(Xm, y, clf_fn)
+
+    contrasts = [
+        ("IncrementalMetadata", "Age+Sex+Year+8-D RF vs. Age+Sex+Year RF", "Age+Sex+Year+8-D RF", "Age+Sex+Year RF"),
+        ("IncrementalMetadata", "Age+Sex+Year+8-D Ridge vs. Age+Sex+Year Ridge", "Age+Sex+Year+8-D Ridge", "Age+Sex+Year Ridge"),
+        ("WithinEstimator", "8-D RBF-SVM vs. 1,140-D RBF-SVM", "8-D RBF-SVM", "1,140-D RBF-SVM"),
+        ("WithinEstimator", "8-D RF vs. 1,140-D RF", "8-D RF", "1,140-D RF"),
+        ("WithinEstimator", "8-D Ridge vs. 1,140-D Ridge", "8-D Ridge", "1,140-D Ridge"),
+    ]
+    rows = []
+    for fam, cname, ka, kb in contrasts:
+        P_a, f_a = models[ka]
+        P_b, f_b = models[kb]
+        res = _paired_pr_contrast(P_a, f_a, P_b, f_b, y)
+        res.update({"Family": fam, "Contrast": cname, "Model_A": ka, "Model_B": kb})
+        rows.append(res)
+
+    out_df = pd.DataFrame(rows)
+    out_p = OUT_DIR / "pr_auc_paired_contrast_audit.csv"
+    out_df.to_csv(out_p, index=False)
+    print(f"✓ Saved {out_p.name} ({len(out_df)} rows)")
+    print(out_df[["Contrast", "PR_AUC_A", "PR_AUC_B", "Delta_PR_AUC", "Boot_CI95_Low", "Boot_CI95_High", "p_boot", "p_NB"]].round(4).to_string(index=False))
+
+
+def run_mumtaz_reference_interaction_audit():
+    print("\n" + "=" * 72)
+    print("6. MUMTAZ REFERENCE x DIAGNOSIS INTERACTION AUDIT (Fp1-Fz)")
+    print("=" * 72)
+    df = pd.read_csv(OUT_DIR / "mumtaz_edge_coherence_long.csv")
+    df_fp = df[df["edge"] == "Fp1-Fz"].copy()
+
+    def _cohen_d(a: np.ndarray, h: np.ndarray) -> float:
+        sp = np.sqrt(((len(a) - 1) * a.var(ddof=1) + (len(h) - 1) * h.var(ddof=1)) / (len(a) + len(h) - 2))
+        return float((a.mean() - h.mean()) / sp)
+
+    rows = []
+    for regime_lbl, sub in [("Dedup_N56", df_fp[~df_fp["is_duplicate_sha256"]].copy()), ("Nominal_N58", df_fp.copy())]:
+        piv = sub.pivot(index=["file", "group", "band"], columns="ref", values="coh").reset_index()
+        piv["diff_CAR_minus_LE"] = piv["CAR"] - piv["LE"]
+        for band in ["delta", "theta", "alpha", "beta", "gamma"]:
+            b_df = piv[piv["band"] == band].copy()
+            mdd = b_df[b_df["group"] == "MDD"]
+            hc = b_df[b_df["group"] == "HC"]
+            le_m, le_h = mdd["LE"].to_numpy(), hc["LE"].to_numpy()
+            car_m, car_h = mdd["CAR"].to_numpy(), hc["CAR"].to_numpy()
+            diff_m, diff_h = mdd["diff_CAR_minus_LE"].to_numpy(), hc["diff_CAR_minus_LE"].to_numpy()
+
+            d_le = _cohen_d(le_m, le_h)
+            _, p_le = stats.ttest_ind(le_m, le_h, equal_var=False)
+            d_car = _cohen_d(car_m, car_h)
+            _, p_car = stats.ttest_ind(car_m, car_h, equal_var=False)
+            delta_d = d_car - d_le
+
+            rng = np.random.default_rng(42)
+            boot_dd = np.empty(N_BOOT, dtype=float)
+            nm, nh = len(mdd), len(hc)
+            for b in range(N_BOOT):
+                im = rng.integers(0, nm, nm)
+                ih = rng.integers(0, nh, nh)
+                boot_dd[b] = _cohen_d(car_m[im], car_h[ih]) - _cohen_d(le_m[im], le_h[ih])
+            ci_lo, ci_hi = np.percentile(boot_dd, [2.5, 97.5])
+            p_boot_dd = float(2.0 * min(np.mean(boot_dd <= 0.0), np.mean(boot_dd >= 0.0)))
+            p_boot_dd = min(max(p_boot_dd, 1.0 / (N_BOOT + 1)), 1.0)
+
+            t_int, p_int = stats.ttest_ind(diff_m, diff_h, equal_var=False)
+            d_int = _cohen_d(diff_m, diff_h)
+            rows.append({
+                "Regime": regime_lbl,
+                "Band": band,
+                "Edge": "Fp1-Fz",
+                "N_MDD": int(nm),
+                "N_HC": int(nh),
+                "d_LE": d_le,
+                "p_LE": float(p_le),
+                "d_CAR": d_car,
+                "p_CAR": float(p_car),
+                "Delta_d_CAR_minus_LE": delta_d,
+                "Delta_d_BootCI95_Low": float(ci_lo),
+                "Delta_d_BootCI95_High": float(ci_hi),
+                "p_boot_Delta_d": p_boot_dd,
+                "RefxDiag_d": d_int,
+                "RefxDiag_Welch_t": float(t_int),
+                "RefxDiag_Welch_p": float(p_int),
+            })
+
+    out_df = pd.DataFrame(rows)
+    out_p = OUT_DIR / "mumtaz_reference_interaction_audit.csv"
+    out_df.to_csv(out_p, index=False)
+    print(f"✓ Saved {out_p.name} ({len(out_df)} rows)")
+    print(out_df[out_df["Regime"] == "Dedup_N56"][["Band", "d_LE", "p_LE", "d_CAR", "p_CAR", "Delta_d_CAR_minus_LE", "Delta_d_BootCI95_Low", "Delta_d_BootCI95_High", "RefxDiag_Welch_t", "RefxDiag_Welch_p"]].round(4).to_string(index=False))
+
+
 def main():
     df_raw = pd.read_csv(audit.RAW_CSV)
     run_missingness_audit(df_raw)
     run_ancova_lto_and_year_sensitivity(df_raw)
     run_education_iq_incremental_audit(df_raw)
     run_temporal_validation_sensitivity(df_raw)
+    run_pr_auc_paired_contrast_audit(df_raw)
+    run_mumtaz_reference_interaction_audit()
     print("\n✓ All Phase 1 Brain Topography re-analyses complete.")
 
 
