@@ -71,7 +71,7 @@ scripts/11_apply_six_paper_rules_v5.py
 scripts/13_generate_v6_manuscript_and_supp.py
 scripts/14_generate_v7_manuscript_and_supp.py
 scripts/15_generate_jad_manuscript_v8.py
-scripts/17_jad_v9_finalize_metrics.py
 scripts/19_generate_jad_v9_manuscript_suite.py
 scripts/20_generate_jad_v10_manuscript_suite.py
 scripts/22_generate_jad_v11_manuscript_suite.py
+scripts/24_build_paper3_brain_topography_v12.py
