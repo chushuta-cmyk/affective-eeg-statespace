@@ -61,7 +61,7 @@ scripts/
 ├── 17_jad_v9_finalize_metrics.py                 # Canonical fixed/nested 31-row benchmark matrix
 ├── 18_generate_figures.py                        # Publication Figures 1–4 & S1–S2
 ├── 21_pair_grouped_matched_cv_audit.py           # Pair-grouped CV, strict 140-edge, & NB/DCA CIs
-└── 23_brain_topography_reanalyses.py             # LTO global power, 2013–2018/yr, Edu/IQ, & LOYO/forward CV
+└── 23_brain_topography_reanalyses.py             # LTO global power, 2013–2018/yr, Edu/IQ, LOYO/forward CV, dwPLI/|ImCoh|, 8-D perm, SVM margin, & BD–MDD univariate audits
 
 reports/
 ├── figures/                                      # Multi-panel PNG and PDF figures

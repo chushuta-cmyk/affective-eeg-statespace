@@ -21,7 +21,7 @@ Main Manuscript Figures (4 total, keeping Main Display Items = 1 Table + 4 Figur
      (D) Decision Curve Analysis (Net Benefit, pt = 0.10-0.50) + Sens@80%/90%Spec summary
   4. Figure_4_Montage_Sensitivity_And_Broadband_Coupling.{png,pdf}
      (A) Cross-frequency broadband attenuation (Fp1-Fz & Fp1-Fp2 ~3 cm, Delta to Gamma)
-     (B) External Mumtaz EC check (N=58): LE vs CAR polarity reversal vs BRMH linked mastoids
+     (B) External Mumtaz EC check (N=56): LE vs CAR polarity reversal vs BRMH linked mastoids
      (C) Transdiagnostic non-specificity of frontopolar-midline slow coherence across all 11 DSM disorders
 
 Supplementary Figures (2 total):
@@ -74,6 +74,11 @@ def compute_and_save_supplementary_ancovas():
     ab_cols = [c for c in df.columns if c.startswith("AB.")]
     coh_cols = [c for c in df.columns if c.startswith("COH.")]
     df["Global_Mean_Power_Log10"] = np.log10(df[ab_cols].clip(lower=1e-6)).mean(axis=1)
+    cb_cols = [c for c in ab_cols if ("beta" in c and "highbeta" not in c) and any(c.endswith(f".{ch}") for ch in ("C3", "Cz", "C4"))]
+    ft_cols = [c for c in ab_cols if "theta" in c and any(c.endswith(f".{ch}") for ch in ("F7", "F3", "Fz", "F4", "F8"))]
+    assert len(cb_cols) == 3 and len(ft_cols) == 5
+    df["Global_LTO_Central_Beta"] = np.log10(df[[c for c in ab_cols if c not in cb_cols]].clip(lower=1e-6)).mean(axis=1)
+    df["Global_LTO_Frontal_Theta_NoFp"] = np.log10(df[[c for c in ab_cols if c not in ft_cols]].clip(lower=1e-6)).mean(axis=1)
     df["Global_Mean_Coherence"] = df[coh_cols].mean(axis=1)
     # Leave-Fp-frontopolar-midline-out global coherence (excluding the 3 Fp midline edges)
     fpm_edges = [c for c in coh_cols if ("delta" in c or "theta" in c) and any(x in c for x in ["FP1.e.Fz", "FP2.e.Fz", "FP1.f.F4"])]
@@ -89,10 +94,10 @@ def compute_and_save_supplementary_ancovas():
     specs = [
         ("BD vs. HC", "Bipolar disorder", "Healthy control", "Spectral_Tilt_17ch", "17-ch Spectral Tilt", "Global_Mean_Power_Log10"),
         ("BD vs. MDD", "Bipolar disorder", "Depressive disorder", "Spectral_Tilt_17ch", "17-ch Spectral Tilt", "Global_Mean_Power_Log10"),
-        ("BD vs. HC", "Bipolar disorder", "Healthy control", "Central_Beta", "Central Beta Power", "Global_Mean_Power_Log10"),
-        ("MDD vs. HC", "Depressive disorder", "Healthy control", "Central_Beta", "Central Beta Power", "Global_Mean_Power_Log10"),
-        ("MDD vs. HC", "Depressive disorder", "Healthy control", "Frontal_Theta_NoFp", "5-Lead Frontal Theta", "Global_Mean_Power_Log10"),
-        ("MDD vs. HC", "Depressive disorder", "Healthy control", "Frontopolar_Midline_Coherence", "Fp–Midline Slow Coh.*", "Global_Coherence_LOO"),
+        ("BD vs. HC", "Bipolar disorder", "Healthy control", "Central_Beta", "Central Beta Power", "Global_LTO_Central_Beta"),
+        ("MDD vs. HC", "Depressive disorder", "Healthy control", "Central_Beta", "Central Beta Power", "Global_LTO_Central_Beta"),
+        ("MDD vs. HC", "Depressive disorder", "Healthy control", "Frontal_Theta_NoFp", "5-Lead Frontal Theta", "Global_LTO_Frontal_Theta_NoFp"),
+        ("MDD vs. HC", "Depressive disorder", "Healthy control", "Frontopolar_Midline_Coherence", "Fp–Midline Slow Coh.†", "Global_Coherence_LOO"),
     ]
     rows = []
     for clbl, g1, g0, col, mlbl, gcov in specs:
@@ -105,7 +110,6 @@ def compute_and_save_supplementary_ancovas():
         se0 = np.sqrt(len(v1) ** -1 + len(v0) ** -1 + d0**2 / (2 * (len(v1) + len(v0))))
         m1 = ols(f"{col} ~ tgt + age + C(sex) + education + IQ", data=sub).fit()
         d1 = 2 * m1.tvalues["tgt"] / np.sqrt(m1.df_resid)
-        se1 = 2 / np.sqrt(m1.df_resid) * np.sqrt(len(sub) / (len(v1) * len(v0)) * (len(v1) + len(v0)) / 4)
         se1 = abs(d1 / m1.tvalues["tgt"]) if abs(m1.tvalues["tgt"]) > 1e-9 else se0
         m2 = ols(f"{col} ~ tgt + age + C(sex) + education + IQ + {gcov}", data=sub).fit()
         d2 = 2 * m2.tvalues["tgt"] / np.sqrt(m2.df_resid)
@@ -189,9 +193,10 @@ def plot_figure_1(kdf):
         plt.Line2D([0], [0], marker="o", color="w", label="5-Lead Frontal Theta (no Fp)", markerfacecolor="#E11D48", markeredgecolor="k", markersize=8),
         plt.Line2D([0], [0], marker="o", color="w", label="Central Beta (C3, Cz, C4)", markerfacecolor="#0EA5E9", markeredgecolor="k", markersize=8),
         plt.Line2D([0], [0], marker="o", color="w", label="Posterior Alpha (P3–O2)", markerfacecolor="#10B981", markeredgecolor="k", markersize=8),
+        plt.Line2D([0], [0], marker="o", color="w", label="Temporal 17-ch (T3–T6)", markerfacecolor="#F59E0B", markeredgecolor="k", markersize=8),
         plt.Line2D([0], [0], marker="o", color="w", label="Excluded from 17-ch Set (Fp1/Fp2)", markerfacecolor="#CBD5E1", markeredgecolor="#475569", markersize=8),
     ]
-    ax1.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.22), ncol=2, fontsize=7.5, frameon=True)
+    ax1.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.27), ncol=2, fontsize=7.3, frameon=True)
     ax1.set_xlim(-1.12, 1.12)
     ax1.set_ylim(-1.12, 1.18)
     ax1.axis("off")
@@ -227,7 +232,7 @@ def plot_figure_1(kdf):
     m_specs = [
         ("unadj", "Model 0: Unadjusted", "#94A3B8", "o"),
         ("demog", "Model 1: Age, Sex, Edu, IQ", "#0EA5E9", "s"),
-        ("global", "Model 2: + Global Power / Coherence", "#E11D48", "D"),
+        ("global", "Model 2: + LTO Global Power / Coherence", "#E11D48", "D"),
     ]
     for (tag, lbl, col, mk), off in zip(m_specs, offsets):
         vals = kdf[f"d_{tag}"].values
@@ -244,8 +249,8 @@ def plot_figure_1(kdf):
     ax3.set_yticks(y_pos)
     ax3.set_yticklabels(kdf["Label"], fontsize=8.4)
     ax3.set_xlim(-1.12, 1.62)
-    ax3.set_xlabel("Standardized Effect Size (Cohen's d ± 95% CI)")
-    ax3.set_title("(C) Selected EEG Effects: Unadjusted to Global-Adjusted\n(BH FDR q across 6 contrasts; *exploratory, includes Fp1/Fp2)", weight="bold")
+    ax3.set_xlabel(r"Standardized Effect Size (Cohen's $d = 2t/\sqrt{\mathrm{df}}$ ± 95% CI)")
+    ax3.set_title("(C) Selected EEG Effects: Unadjusted to LTO Global-Adjusted\n(BH FDR q across 6 contrasts; †exploratory, includes Fp1/Fp2)", weight="bold")
     ax3.grid(True, axis="x", ls="--", alpha=0.3)
     ax3.legend(loc="lower center", bbox_to_anchor=(0.45, -0.25), ncol=2, fontsize=7.5, frameon=True)
 
@@ -261,7 +266,7 @@ def plot_figure_2():
     bench = pd.read_csv(FROZEN_DIR / "benchmark_table_complete.csv")
     wdf = pd.read_csv(FROZEN_DIR / "within_estimator_contrasts.csv")
     perm = pd.read_csv(FROZEN_DIR / "permutation_tests_benchmark.csv")
-    mdf = pd.read_csv(FROZEN_DIR / "matched_subsample_ci.csv")
+    pg_df = pd.read_csv(FROZEN_DIR / "matched_pair_grouped_ci.csv")
 
     fig, axes = plt.subplots(2, 2, figsize=(16.5, 11.2))
 
@@ -294,7 +299,7 @@ def plot_figure_2():
     ax.set_yticklabels(short_lbl, fontsize=8.8)
     ax.set_xlim(-0.06, 0.355)
     ax.set_xlabel(r"Within-Estimator $\Delta$AUC (8-D minus 1,140-D) & 95% Boot CI")
-    ax.set_title("(A) Strictly Within-Estimator Representation Contrasts\n(Red: BH q < 0.05 across 8 tests; H = Holm p)", weight="bold")
+    ax.set_title("(A) Strictly Within-Estimator Representation Contrasts\n(Red: boot BH q < 0.05 across 8 tests; H = boot Holm p; NB Holm p ≥ 0.172)", weight="bold")
     ax.grid(True, axis="x", ls="--", alpha=0.3)
 
     # Panel B: Recording-Year Confounding & Metadata Incremental Utility
@@ -321,9 +326,9 @@ def plot_figure_2():
     ax.set_yticks(ym)
     ax.set_yticklabels([m[0] for m in meta_rows], fontsize=8.8)
     ax.set_xlim(0.41, 0.89)
-    ax.set_xlabel("5-Seed OOF ROC-AUC (± 95% Participant-Bootstrap CI)")
+    ax.set_xlabel("5-Repeat OOF ROC-AUC (± 95% Participant-Bootstrap CI)")
     ax.set_title("(B) Acquisition Year Matches or Exceeds EEG Without Incremental Gain\n"
-                 + r"(+8-D beyond Age+Sex+Year: $\Delta$AUC = $-$0.012, p = 0.813)", weight="bold")
+                 + r"(+8-D beyond Age+Sex+Year: $\Delta$AUC = $-$0.012, $p_{\mathrm{boot}}$ = 0.813, $p_{\mathrm{NB}}$ = 0.692)", weight="bold")
     ax.grid(True, axis="x", ls="--", alpha=0.3)
 
     # Panel C: Nested-CV (5x5 Outer x 3-Fold Inner) Benchmarks
@@ -358,28 +363,29 @@ def plot_figure_2():
     ax.legend(loc="lower right", frameon=True, fontsize=8.0)
     ax.grid(True, axis="x", ls="--", alpha=0.3)
 
-    # Panel D: 1:1 Age/Sex/Year Matched Subsample (N = 134) — NO 0.32/0.36 RF artifact!
+    # Panel D: Primary Pair-Grouped 1:1 Age/Sex/Year Matched Subsample (N = 134)
     ax = axes[1, 1]
-    m_show = mdf[mdf["Feature_Space"] != "Matched Age+Sex+Year (Balance Check)"].copy().reset_index(drop=True)
+    m_show = pg_df[pg_df["Feature_Space"] != "Matched Age+Sex+Year (Balance Check)"].copy().reset_index(drop=True)
     labels_m = [f"{r['Feature_Space'].replace('Matched ', '').replace(' Non-Frontopolar', '').replace(' Full Space', '')} {r['Model']}"
                 for _, r in m_show.iterrows()]
     y_m = np.arange(len(m_show))[::-1]
     for i, r in m_show.iterrows():
         col = "#E11D48" if "8-D" in r["Feature_Space"] else "#475569"
         ax.errorbar(
-            r["Mean_AUC"], y_m[i],
-            xerr=[[r["Mean_AUC"] - r["CI95_Low"]], [r["CI95_High"] - r["Mean_AUC"]]],
+            r["PairGrouped_Mean_AUC"], y_m[i],
+            xerr=[[r["PairGrouped_Mean_AUC"] - r["PairBoot_CI95_Low"]], [r["PairBoot_CI95_High"] - r["PairGrouped_Mean_AUC"]]],
             fmt="o", color=col, ecolor=col, elinewidth=1.8, capsize=4, markersize=6.2,
         )
-        ax.text(r["CI95_High"] + 0.006, y_m[i], f"{r['Mean_AUC']:.3f} [{r['CI95_Low']:.3f}, {r['CI95_High']:.3f}]",
+        ax.text(r["PairBoot_CI95_High"] + 0.006, y_m[i],
+                f"{r['PairGrouped_Mean_AUC']:.3f} [{r['PairBoot_CI95_Low']:.3f}, {r['PairBoot_CI95_High']:.3f}]",
                 va="center", ha="left", fontsize=8.0)
     ax.axvline(0.5, color="black", ls="--", lw=1.0)
     ax.set_yticks(y_m)
     ax.set_yticklabels(labels_m, fontsize=8.8)
     ax.set_xlim(0.38, 0.84)
     ax.set_ylim(-1.35, len(m_show) - 0.35)
-    ax.set_xlabel("1:1 Matched Subsample ROC-AUC (N = 134, 95% Boot CI)")
-    ax.set_title("(D) 1:1 Age-, Sex-, and Year-Matched Subsample (N = 134)\n(8 matched models span AUC = 0.450–0.601; pair-grouped 0.452–0.602)", weight="bold")
+    ax.set_xlabel("Pair-Grouped 1:1 Matched ROC-AUC (N = 134, 95% Pair-Boot CI)")
+    ax.set_title("(D) 1:1 Age-, Sex-, and Year-Matched Subsample (N = 134)\n(Pair-grouped CV: 8-D AUC = 0.489–0.602; all 8 models 0.452–0.602)", weight="bold")
     ax.text(0.39, -1.18, "Covariate balance (67 BD vs 67 MDD): Age |SMD|=0.014, Sex |SMD|=0.000, Year |SMD|=0.003 (all p >= 0.93)",
             va="bottom", ha="left", fontsize=7.4, bbox=dict(boxstyle="round,pad=0.32", fc="#F1F5F9", ec="#64748B", lw=0.8))
     ax.grid(True, axis="x", ls="--", alpha=0.3)
@@ -479,7 +485,7 @@ def plot_figure_3():
     ax.set_ylim(-0.04, 0.19)
     ax.set_xlabel(r"Decision Threshold Probability ($p_t$)")
     ax.set_ylabel("Clinical Net Benefit")
-    ax.set_title("(D) Decision Curve Analysis & Fixed-Specificity Sensitivity\n(8-D EEG yields no incremental net benefit over metadata)", weight="bold")
+    ax.set_title("(D) Decision Curve Analysis & Fixed-Specificity Sensitivity\n" + r"(No primary net-benefit gain across $p_t = 0.10\text{–}0.45$; $p_t = 0.50$ NB $\leq 0.011$)", weight="bold")
     ax.text(0.28, 0.125, "Sens @ 80% / 90% Spec:\n• 8-D RF: 39.7% / 27.5%\n• Year+Age+Sex RF: 43.9% / 24.5%\n• +8-D RF: 43.9% / 25.7%",
             fontsize=8.0, bbox=dict(boxstyle="round,pad=0.35", fc="#FFF7ED", ec="#D97706", lw=0.8))
     ax.grid(True, ls="--", alpha=0.3)
@@ -537,7 +543,7 @@ def plot_figure_4(cdf_coh):
     ax2.set_yticklabels(datasets, fontsize=8.5)
     ax2.set_xlim(-0.98, 2.05)
     ax2.set_xlabel("Cohen's d (MDD − HC), Delta Fp1–Fz")
-    ax2.set_title("(B) Reference-Dependent Group-Effect Reversal\n(Identical Mumtaz EC epochs: LE vs CAR)", weight="bold")
+    ax2.set_title("(B) Cross-Site & Reference-Dependent Coherence Shifts\n" + r"(Identical Mumtaz EC epochs N = 56: LE vs CAR; Ref$\times$Diag $p = 3.65\times10^{-5}$)", weight="bold")
     ax2.grid(True, axis="x", ls="--", alpha=0.3)
 
     # Panel C: Transdiagnostic non-specificity across all 11 DSM disorders vs HC
@@ -645,28 +651,32 @@ def plot_supplementary_figures():
     fig.savefig(FIG_DIR / "Figure_S1_Exploratory_171Edge_SplitHalf_And_TOST_Power.pdf", bbox_inches="tight")
     plt.close()
 
-    # Figure S2: All 11 individual DSM subgroups vs HC for Central Beta & Spectral Tilt 17-ch
-    df_sub = pd.read_csv(FROZEN_DIR / "ancova_all_subgroups.csv")
+    # Figure S2: All 11 individual DSM subgroups vs HC for Central Beta & Spectral Tilt 17-ch (true LTO)
+    df_lto = pd.read_csv(FROZEN_DIR / "ancova_lto_and_year_sensitivity.csv")
+    df_sub = df_lto[df_lto["Window"] == "All_945"].copy()
     fig, axes = plt.subplots(1, 2, figsize=(17.0, 6.4))
-    for ax, mk, title_m in [
-        (axes[0], "Central_Beta", "(A) Central Beta Power Across All 11 DSM Disorders vs HC\n(Global-Power adjustment attenuates BD, MDD & SCZ below q = 0.05)"),
-        (axes[1], "Spectral_Tilt_17ch", "(B) 17-Channel Spectral Tilt Across All 11 DSM Disorders vs HC\n(No contrast survives 11-disorder FDR q < 0.05)")
+    for ax, mk, lbl_m2, title_m in [
+        (axes[0], "Central_Beta", "+ LTO Global Power (Model 2)", "(A) Central Beta Power Across All 11 DSM Disorders vs HC\n(LTO Global-Power adjustment attenuates BD, MDD & SCZ below q = 0.05)"),
+        (axes[1], "Spectral_Tilt_17ch", "+ Global Power (Model 2)", "(B) 17-Channel Spectral Tilt Across All 11 DSM Disorders vs HC\n(No contrast survives 11-disorder FDR q < 0.05)")
     ]:
-        sub = df_sub[df_sub["Marker"] == mk].sort_values("d_demog", ascending=False).copy().reset_index(drop=True)
+        sub = df_sub[df_sub["Marker"] == mk].sort_values("d_M1_Demog", ascending=False).copy().reset_index(drop=True)
         ys = np.arange(len(sub))[::-1]
         q_col_x = 0.65 if mk == "Central_Beta" else 0.24
         for i, r in sub.iterrows():
-            ax.scatter(r["d_demog"], ys[i] + 0.14, color="#0EA5E9", marker="s", s=55, label="Demog-Adj (Model 1)" if i == 0 else "")
-            ax.scatter(r["d_global_power"], ys[i] - 0.14, color="#E11D48", marker="D", s=55, label="+ Global Power (Model 2)" if i == 0 else "")
-            ax.plot([r["d_demog"], r["d_global_power"]], [ys[i] + 0.14, ys[i] - 0.14], color="#94A3B8", lw=1.2)
+            ax.scatter(r["d_M1_Demog"], ys[i] + 0.14, color="#0EA5E9", marker="s", s=55, label="Demog-Adj (Model 1)" if i == 0 else "")
+            ax.scatter(r["d_M2_LTO"], ys[i] - 0.14, color="#E11D48", marker="D", s=55, label=lbl_m2 if i == 0 else "")
+            ax.plot([r["d_M1_Demog"], r["d_M2_LTO"]], [ys[i] + 0.14, ys[i] - 0.14], color="#94A3B8", lw=1.2)
             ax.text(q_col_x, ys[i],
-                    f"q1={r['q_demog']:.3f} -> q2={r['q_global_power']:.3f}", va="center", ha="left", fontsize=7.8, color="#1E293B")
+                    f"q1={r['q11_M1_Demog']:.3f} -> q2={r['q11_M2_LTO']:.3f}", va="center", ha="left", fontsize=7.8, color="#1E293B")
         ax.axvline(0, color="black", ls="--", lw=1.0)
-        dnames = [f"{r['Disorder_vs_HC'].replace('Obsessive compulsitve disorder', 'OCD')} (n={r['N_case']})" for _, r in sub.iterrows()]
+        dnames = [
+            f"{r['Disorder'].replace('Obsessive-Compulsive Disorder', 'OCD').replace('Obsessive compulsitve disorder', 'OCD')} (n={int(r['N_Case'])})"
+            for _, r in sub.iterrows()
+        ]
         ax.set_yticks(ys)
         ax.set_yticklabels(dnames, fontsize=8.4)
         ax.set_xlim(-0.22 if mk == "Central_Beta" else -0.45, 1.18 if mk == "Central_Beta" else 0.72)
-        ax.set_xlabel("Covariate-Adjusted Cohen's d (Disorder − HC)")
+        ax.set_xlabel(r"Covariate-Adjusted Cohen's $d = 2t/\sqrt{\mathrm{df}}$ (Disorder − HC)")
         ax.set_title(title_m, weight="bold")
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=2, frameon=True, fontsize=8.4)
         ax.grid(True, axis="x", ls="--", alpha=0.3)

@@ -775,53 +775,56 @@ def run_mumtaz_lag_connectivity_audit():
             hashes[h] = fn
 
     i_fp1, i_fz = ch19.index("Fp1"), ch19.index("Fz")
-    per_file = []
-    for fp in edfs:
-        fn = Path(fp).name
-        if fn in dup_files:
-            continue
-        grp = "HC" if fn.startswith("H_") else "MDD"
-        raw = mne.io.read_raw_edf(fp, preload=True, verbose="ERROR")
-        pick = [next(c for c in raw.ch_names if c.split()[1].split("-")[0] == ch) for ch in ch19]
-        x = raw.get_data(picks=pick)
-        fs = float(raw.info["sfreq"])
-        n_samp = int(2.0 * fs)
-        step = int(n_samp * 0.25)
-        hann = np.hanning(n_samp)
 
-        for ref in ("LE", "CAR"):
-            xr = x - x.mean(axis=0, keepdims=True) if ref == "CAR" else x
-            starts = range(0, xr.shape[1] - n_samp + 1, step)
-            ep = np.stack([xr[:, s : s + n_samp] for s in starts])
-            keep = np.ptp(ep, axis=2).max(axis=1) < 200e-6
-            ep = ep[keep]
-            ep = ep - ep.mean(axis=2, keepdims=True)
-            X = np.fft.rfft(ep * hann, axis=2)
-            f = np.fft.rfftfreq(n_samp, 1.0 / fs)
-            kept_k = int(keep.sum())
-            for band, (lo, hi) in bands.items():
-                m = (f >= lo) & (f < hi)
-                xf = X[:, i_fp1, m]
-                xz = X[:, i_fz, m]
-                c_ep = xf * np.conj(xz)
-                s_xy = c_ep.mean(axis=0)
-                s_xx = (np.abs(xf) ** 2).mean(axis=0)
-                s_yy = (np.abs(xz) ** 2).mean(axis=0)
-                msc = float(np.mean(np.abs(s_xy) ** 2 / np.maximum(s_xx * s_yy, 1e-30)))
-                abs_icoh = float(np.mean(np.abs(np.imag(s_xy)) / np.sqrt(np.maximum(s_xx * s_yy, 1e-30))))
-                im_ep = np.imag(c_ep)
-                s1 = np.sum(im_ep, axis=0)
-                s2 = np.sum(im_ep ** 2, axis=0)
-                s_abs = np.sum(np.abs(im_ep), axis=0)
-                den = s_abs ** 2 - s2
-                dwpli_f = np.where(den > 1e-30, (s1 ** 2 - s2) / den, 0.0)
-                dwpli = float(np.mean(dwpli_f))
-                per_file.append({
-                    "file": fn, "group": grp, "ref": ref, "band": band,
-                    "kept_epochs": kept_k, "MSC": msc, "Abs_ImCoh": abs_icoh, "dwPLI": dwpli,
-                })
+    def _extract_epoch_metrics(step_frac: float) -> pd.DataFrame:
+        per_file = []
+        for fp in edfs:
+            fn = Path(fp).name
+            if fn in dup_files:
+                continue
+            grp = "HC" if fn.startswith("H_") else "MDD"
+            raw = mne.io.read_raw_edf(fp, preload=True, verbose="ERROR")
+            pick = [next(c for c in raw.ch_names if c.split()[1].split("-")[0] == ch) for ch in ch19]
+            x = raw.get_data(picks=pick)
+            fs = float(raw.info["sfreq"])
+            n_samp = int(2.0 * fs)
+            step = int(n_samp * step_frac)
+            hann = np.hanning(n_samp)
 
-    pf_df = pd.DataFrame(per_file)
+            for ref in ("LE", "CAR"):
+                xr = x - x.mean(axis=0, keepdims=True) if ref == "CAR" else x
+                starts = range(0, xr.shape[1] - n_samp + 1, step)
+                ep = np.stack([xr[:, s : s + n_samp] for s in starts])
+                keep = np.ptp(ep, axis=2).max(axis=1) < 200e-6
+                ep = ep[keep]
+                ep = ep - ep.mean(axis=2, keepdims=True)
+                X = np.fft.rfft(ep * hann, axis=2)
+                f = np.fft.rfftfreq(n_samp, 1.0 / fs)
+                kept_k = int(keep.sum())
+                for band, (lo, hi) in bands.items():
+                    m = (f >= lo) & (f < hi)
+                    xf = X[:, i_fp1, m]
+                    xz = X[:, i_fz, m]
+                    c_ep = xf * np.conj(xz)
+                    s_xy = c_ep.mean(axis=0)
+                    s_xx = (np.abs(xf) ** 2).mean(axis=0)
+                    s_yy = (np.abs(xz) ** 2).mean(axis=0)
+                    msc = float(np.mean(np.abs(s_xy) ** 2 / np.maximum(s_xx * s_yy, 1e-30)))
+                    abs_icoh = float(np.mean(np.abs(np.imag(s_xy)) / np.sqrt(np.maximum(s_xx * s_yy, 1e-30))))
+                    im_ep = np.imag(c_ep)
+                    s1 = np.sum(im_ep, axis=0)
+                    s2 = np.sum(im_ep ** 2, axis=0)
+                    s_abs = np.sum(np.abs(im_ep), axis=0)
+                    den = s_abs ** 2 - s2
+                    dwpli_f = np.where(den > 1e-30, (s1 ** 2 - s2) / den, 0.0)
+                    dwpli = float(np.mean(dwpli_f))
+                    per_file.append({
+                        "file": fn, "group": grp, "ref": ref, "band": band,
+                        "kept_epochs": kept_k, "MSC": msc, "Abs_ImCoh": abs_icoh, "dwPLI": dwpli,
+                    })
+        return pd.DataFrame(per_file)
+
+    pf_df = _extract_epoch_metrics(step_frac=0.25)
     # Cross-check MSC against frozen mumtaz_edge_coherence_long.csv
     ref_long = pd.read_csv(OUT_DIR / "mumtaz_edge_coherence_long.csv")
     ref_fp = ref_long[(~ref_long["is_duplicate_sha256"]) & (ref_long["edge"] == "Fp1-Fz")]
@@ -837,8 +840,9 @@ def run_mumtaz_lag_connectivity_audit():
     ep_meta = pf_df[pf_df["ref"] == "LE"].drop_duplicates("file")
     ep_hc = ep_meta[ep_meta["group"] == "HC"]["kept_epochs"]
     ep_mdd = ep_meta[ep_meta["group"] == "MDD"]["kept_epochs"]
-    print(f"Kept epochs (N=56): HC={ep_hc.mean():.1f} [{ep_hc.min()}-{ep_hc.max()}], MDD={ep_mdd.mean():.1f} [{ep_mdd.min()}-{ep_mdd.max()}]")
+    print(f"Kept 75%-overlap epochs (N=56): HC={ep_hc.mean():.1f} [{ep_hc.min()}-{ep_hc.max()}], MDD={ep_mdd.mean():.1f} [{ep_mdd.min()}-{ep_mdd.max()}]")
 
+    rng = np.random.default_rng(42)
     rows = []
     for metric in ("Abs_ImCoh", "dwPLI", "MSC"):
         piv = pf_df.pivot(index=["file", "group", "band"], columns="ref", values=metric).reset_index()
@@ -854,6 +858,16 @@ def run_mumtaz_lag_connectivity_audit():
             d_car = _cohen_d(car_m, car_h)
             _, p_car = stats.ttest_ind(car_m, car_h, equal_var=False)
             res_int = stats.ttest_ind(dm, dh, equal_var=False)
+            boot_dd = np.empty(2000, dtype=float)
+            for bi in range(2000):
+                im = rng.integers(0, len(le_m), size=len(le_m))
+                ih = rng.integers(0, len(le_h), size=len(le_h))
+                boot_dd[bi] = _cohen_d(car_m[im], car_h[ih]) - _cohen_d(le_m[im], le_h[ih])
+            ci_lo, ci_hi = np.percentile(boot_dd, [2.5, 97.5])
+            le_all = b["LE"].to_numpy()
+            car_all = b["CAR"].to_numpy()
+            r_le_car, p_r_le_car = stats.pearsonr(le_all, car_all)
+            rho_le_car, _ = stats.spearmanr(le_all, car_all)
             rows.append({
                 "Metric": metric, "Band": band, "Edge": "Fp1-Fz",
                 "N_MDD": len(mdd), "N_HC": len(hc),
@@ -861,6 +875,11 @@ def run_mumtaz_lag_connectivity_audit():
                 "d_LE": d_le, "p_LE": float(p_le),
                 "d_CAR": d_car, "p_CAR": float(p_car),
                 "Delta_d_CAR_minus_LE": d_car - d_le,
+                "Delta_d_BootCI95_Low": float(ci_lo),
+                "Delta_d_BootCI95_High": float(ci_hi),
+                "WithinSubj_LE_CAR_r": float(r_le_car),
+                "WithinSubj_LE_CAR_p": float(p_r_le_car),
+                "WithinSubj_LE_CAR_rho": float(rho_le_car),
                 "RefxDiag_Welch_t": float(res_int.statistic),
                 "RefxDiag_Welch_df": float(res_int.df),
                 "RefxDiag_Welch_p": float(res_int.pvalue),
@@ -870,7 +889,48 @@ def run_mumtaz_lag_connectivity_audit():
     out_p = OUT_DIR / "mumtaz_lag_connectivity_audit.csv"
     out_df.to_csv(out_p, index=False)
     print(f"✓ Saved {out_p.name} ({len(out_df)} rows)")
-    print(out_df[out_df["Metric"].isin(["Abs_ImCoh", "dwPLI"])][["Metric", "Band", "d_LE", "p_LE", "d_CAR", "p_CAR", "RefxDiag_Welch_t", "RefxDiag_Welch_p"]].round(4).to_string(index=False))
+    print(out_df[out_df["Metric"].isin(["Abs_ImCoh", "dwPLI"])][["Metric", "Band", "d_LE", "p_LE", "d_CAR", "p_CAR", "Delta_d_BootCI95_Low", "Delta_d_BootCI95_High", "RefxDiag_Welch_p"]].round(4).to_string(index=False))
+
+    # Non-overlapping (0% overlap, step = 2.0 s) sensitivity (1/K approximates the finite-sample bound under an independence assumption)
+    no_df = _extract_epoch_metrics(step_frac=1.0)
+    no_meta = no_df[no_df["ref"] == "LE"].drop_duplicates("file")
+    no_hc = no_meta[no_meta["group"] == "HC"]["kept_epochs"]
+    no_mdd = no_meta[no_meta["group"] == "MDD"]["kept_epochs"]
+    max_invk = float(1.0 / min(int(no_hc.min()), int(no_mdd.min())))
+    print(f"Non-overlapping 2-s epochs (N=56): HC={no_hc.mean():.1f} [{no_hc.min()}-{no_hc.max()}], MDD={no_mdd.mean():.1f} [{no_mdd.min()}-{no_mdd.max()}], max 1/K={max_invk:.4f}")
+
+    no_rows = []
+    for metric in ("Abs_ImCoh", "dwPLI", "MSC"):
+        piv = no_df.pivot(index=["file", "group", "band"], columns="ref", values=metric).reset_index()
+        piv["diff"] = piv["CAR"] - piv["LE"]
+        for band in ("delta", "theta", "alpha", "beta", "gamma"):
+            b = piv[piv["band"] == band]
+            mdd, hc = b[b["group"] == "MDD"], b[b["group"] == "HC"]
+            le_m, le_h = mdd["LE"].to_numpy(), hc["LE"].to_numpy()
+            car_m, car_h = mdd["CAR"].to_numpy(), hc["CAR"].to_numpy()
+            dm, dh = mdd["diff"].to_numpy(), hc["diff"].to_numpy()
+            d_le = _cohen_d(le_m, le_h)
+            _, p_le = stats.ttest_ind(le_m, le_h, equal_var=False)
+            d_car = _cohen_d(car_m, car_h)
+            _, p_car = stats.ttest_ind(car_m, car_h, equal_var=False)
+            res_int = stats.ttest_ind(dm, dh, equal_var=False)
+            no_rows.append({
+                "Metric": metric, "Band": band, "Edge": "Fp1-Fz",
+                "N_MDD": len(mdd), "N_HC": len(hc),
+                "HC_Epochs_Mean": float(no_hc.mean()), "HC_Epochs_Min": int(no_hc.min()), "HC_Epochs_Max": int(no_hc.max()),
+                "MDD_Epochs_Mean": float(no_mdd.mean()), "MDD_Epochs_Min": int(no_mdd.min()), "MDD_Epochs_Max": int(no_mdd.max()),
+                "Max_InvK_Bound": max_invk,
+                "d_LE": d_le, "p_LE": float(p_le),
+                "d_CAR": d_car, "p_CAR": float(p_car),
+                "Delta_d_CAR_minus_LE": d_car - d_le,
+                "RefxDiag_Welch_t": float(res_int.statistic),
+                "RefxDiag_Welch_df": float(res_int.df),
+                "RefxDiag_Welch_p": float(res_int.pvalue),
+            })
+    no_out = pd.DataFrame(no_rows)
+    no_p = OUT_DIR / "mumtaz_lag_nonoverlap_sensitivity.csv"
+    no_out.to_csv(no_p, index=False)
+    print(f"✓ Saved {no_p.name} ({len(no_out)} rows)")
 
 
 def run_incremental_ablation_and_svm_audit(df_raw: pd.DataFrame):
@@ -1084,17 +1144,22 @@ def run_bd_mdd_univariate_and_global_ancova_audit(df_raw: pd.DataFrame):
     df["Global_All114"] = np.log10(df[ab_cols].clip(lower=1e-6)).mean(axis=1)
 
     target_ab = {
-        "Central_Beta": [f"AB.D.beta.{c}" for c in ("C3", "Cz", "C4")],
-        "High_Beta": [f"AB.E.highbeta.{c}" for c in ("F3", "Fz", "F4", "C3", "Cz", "C4")],
-        "Posterior_Alpha": [f"AB.C.alpha.{c}" for c in ("P3", "Pz", "P4", "O1", "O2")],
-        "Frontal_Theta_NoFp": [f"AB.B.theta.{c}" for c in ("F7", "F3", "Fz", "F4", "F8")],
+        "Central_Beta": [c for c in ab_cols if ("beta" in c and "highbeta" not in c) and any(c.endswith(f".{ch}") for ch in ("C3", "Cz", "C4"))],
+        "High_Beta": [c for c in ab_cols if "highbeta" in c and any(c.endswith(f".{ch}") for ch in ("F3", "Fz", "F4", "C3", "Cz", "C4"))],
+        "Posterior_Alpha": [c for c in ab_cols if "alpha" in c and any(c.endswith(f".{ch}") for ch in ("P3", "Pz", "P4", "O1", "O2"))],
+        "Frontal_Theta_NoFp": [c for c in ab_cols if "theta" in c and any(c.endswith(f".{ch}") for ch in ("F7", "F3", "Fz", "F4", "F8"))],
     }
+    assert len(target_ab["Central_Beta"]) == 3
+    assert len(target_ab["High_Beta"]) == 6
+    assert len(target_ab["Posterior_Alpha"]) == 5
+    assert len(target_ab["Frontal_Theta_NoFp"]) == 5
     for mk, tcols in target_ab.items():
         rem = [c for c in ab_cols if c not in tcols]
         df[f"Global_LTO_{mk}"] = np.log10(df[rem].clip(lower=1e-6)).mean(axis=1)
     # Leave-target-out global coherence for seeded slow coherence
     coh_seeds = ("F7", "F3", "F8", "T3", "T5")
-    slow_seed_cols = [c for c in coh_cols if (".delta." in c or ".theta." in c) and any(s in c for s in coh_seeds)]
+    slow_seed_cols = [c for c in coh_cols if (".delta." in c or ".theta." in c) and any(s in c.split(".")[3:] for s in coh_seeds)]
+    assert len(slow_seed_cols) == 160
     rem_coh = [c for c in coh_cols if c not in slow_seed_cols]
     df["Global_LTO_Coh"] = df[rem_coh].mean(axis=1)
 
@@ -1149,9 +1214,18 @@ def run_bd_mdd_univariate_and_global_ancova_audit(df_raw: pd.DataFrame):
             "d_M2_PlusYear": d_m2y, "p_M2_PlusYear": p_m2y,
         })
     uni_df = pd.DataFrame(uni_rows)
+    mask8 = uni_df["Feature"] != "Global_All114"
+    for p_col, q_col in [
+        ("p_Unadj", "q_BH8_Unadj"),
+        ("p_M1_Demog", "q_BH8_M1"),
+        ("p_M2_Global", "q_BH8_M2"),
+        ("p_M2_PlusYear", "q_BH8_M2_PlusYear"),
+    ]:
+        uni_df[q_col] = np.nan
+        uni_df.loc[mask8, q_col] = multipletests(uni_df.loc[mask8, p_col].to_numpy(), method="fdr_bh")[1]
     uni_df.to_csv(OUT_DIR / "bd_vs_mdd_univariate_8d_audit.csv", index=False)
     print("✓ Saved bd_vs_mdd_univariate_8d_audit.csv:")
-    print(uni_df[["Feature", "d_Unadj", "p_Unadj", "d_M1_Demog", "p_M1_Demog", "d_M2_Global", "p_M2_Global", "d_M2_PlusYear", "p_M2_PlusYear"]].round(4).to_string(index=False))
+    print(uni_df[["Feature", "d_Unadj", "p_Unadj", "d_M1_Demog", "p_M1_Demog", "d_M2_Global", "p_M2_Global", "q_BH8_M2", "d_M2_PlusYear", "p_M2_PlusYear"]].round(4).to_string(index=False))
 
     # B. Global Power group differences, Group x Year interactions, and Cohen d formula check
     disorders = sorted(d for d in df["specific.disorder"].unique() if d != "Healthy control")
@@ -1178,6 +1252,7 @@ def run_bd_mdd_univariate_and_global_ancova_audit(df_raw: pd.DataFrame):
 
             w_rows.append({
                 "Window": win_name, "Disorder": dis, "N_Case": nc, "N_HC": nh,
+                "GlobalPow_d_2t": float(2.0 * mg.tvalues["tgt"] / np.sqrt(mg.df_resid)),
                 "GlobalPow_d_uneq": d_g, "GlobalPow_CI95_Low": d_g - 1.96 * se_g, "GlobalPow_CI95_High": d_g + 1.96 * se_g,
                 "GlobalPow_d_beta": float(mg.params["tgt"] / np.sqrt(mg.mse_resid)), "GlobalPow_p": float(mg.pvalues["tgt"]),
                 "GlobalPow_PlusYear_d": float(mg_y.tvalues["tgt"] * f_uneq), "GlobalPow_PlusYear_p": float(mg_y.pvalues["tgt"]),
@@ -1193,6 +1268,7 @@ def run_bd_mdd_univariate_and_global_ancova_audit(df_raw: pd.DataFrame):
         w_df = pd.DataFrame(w_rows)
         w_df["GlobalPow_q11"] = multipletests(w_df["GlobalPow_p"], method="fdr_bh")[1]
         w_df["CB_LTO_q11"] = multipletests(w_df["CB_LTO_p"], method="fdr_bh")[1]
+        w_df["CB_GxYr_M1_q11"] = multipletests(w_df["CB_GxYr_M1_p"], method="fdr_bh")[1]
         g_rows.append(w_df)
 
     g_out = pd.concat(g_rows, ignore_index=True)
@@ -1204,6 +1280,43 @@ def run_bd_mdd_univariate_and_global_ancova_audit(df_raw: pd.DataFrame):
         r_g, p_g = stats.pearsonr(sub["rec_year"], sub["Global_All114"])
         r_c, p_c = stats.pearsonr(sub["rec_year"], sub["Central_Beta"])
         print(f"Within {lbl}: r(Year, Global_All114)={r_g:+.4f} (p={p_g:.4f}), r(Year, Central_Beta)={r_c:+.4f} (p={p_c:.4f})")
+
+    # C. Direct OLS Global_All114 Group x Year slope interactions (age + sex adjusted)
+    gp_int_rows = []
+    contrasts = [
+        ("All_Patients_vs_HC", None),
+        ("Mood_MDD_BD_vs_HC", ["Depressive disorder", "Bipolar disorder", "Healthy control"]),
+        ("MDD_vs_HC", ["Depressive disorder", "Healthy control"]),
+        ("BD_vs_HC", ["Bipolar disorder", "Healthy control"]),
+    ]
+    for win_name, d_win in [("All_945", df), ("Window_2013_2018", df[df["year_int"] >= 2013].copy())]:
+        for cname, keep_dis in contrasts:
+            sub = (d_win if keep_dis is None else d_win[d_win["specific.disorder"].isin(keep_dis)]).copy()
+            sub["tgt"] = (sub["specific.disorder"] != "Healthy control").astype(int)
+            sub["yr_c"] = sub["rec_year"] - sub["rec_year"].mean()
+            m_gxy = ols("Global_All114 ~ tgt * yr_c + age + C(sex)", data=sub).fit()
+            ci = m_gxy.conf_int().loc["tgt:yr_c"]
+            slope_hc = float(m_gxy.params["yr_c"])
+            beta_int = float(m_gxy.params["tgt:yr_c"])
+            gp_int_rows.append({
+                "Contrast": cname,
+                "Window": win_name,
+                "N_Total": len(sub),
+                "N_Case": int((sub["tgt"] == 1).sum()),
+                "N_HC": int((sub["tgt"] == 0).sum()),
+                "Beta_GxYr": beta_int,
+                "SE_GxYr": float(m_gxy.bse["tgt:yr_c"]),
+                "CI95_Low": float(ci[0]),
+                "CI95_High": float(ci[1]),
+                "t_GxYr": float(m_gxy.tvalues["tgt:yr_c"]),
+                "p_GxYr": float(m_gxy.pvalues["tgt:yr_c"]),
+                "Slope_Case": slope_hc + beta_int,
+                "Slope_HC": slope_hc,
+            })
+    gp_int_df = pd.DataFrame(gp_int_rows)
+    gp_int_df.to_csv(OUT_DIR / "global_power_group_by_year_interaction.csv", index=False)
+    print("✓ Saved global_power_group_by_year_interaction.csv:")
+    print(gp_int_df[["Contrast", "Window", "Beta_GxYr", "CI95_Low", "CI95_High", "p_GxYr"]].round(4).to_string(index=False))
 
 
 def main():
